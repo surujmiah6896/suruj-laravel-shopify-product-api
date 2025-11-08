@@ -1,10 +1,10 @@
 <?php
 
-namespace App\Repositories\Contracts;
+namespace App\Repositories\Product\Contracts;
 
 use App\DTO\ProductDTO;
 
-interface ProductRepositoryInterface
+interface ProductInterface
 {
     /**
      * @title-create a product
