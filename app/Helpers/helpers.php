@@ -31,3 +31,10 @@ if (!function_exists('sendResponseWithData')) {
         ], $code);
     }
 }
+
+if (!function_exists('formatGQLString')) {
+    function formatGQLString(string $data): string
+    {
+        return addslashes($data);
+    }
+}

@@ -13,9 +13,9 @@ class ProductDTO
         public string $vendor,
         public string $product_type,
         public string $status,
-        public string $options,
-        public string $variants,
-        public string $images
+        public array $options,
+        public array $variants,
+        public array $images
     )
     {
 
@@ -27,7 +27,7 @@ class ProductDTO
      * @param array $data
      * @return self
      */
-    
+
     public static function fromArray(array $data): self{
         return new self(
             title: $data['title'],
