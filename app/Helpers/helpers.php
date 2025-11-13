@@ -32,9 +32,14 @@ if (!function_exists('sendResponseWithData')) {
     }
 }
 
-if (!function_exists('formatGQLString')) {
-    function formatGQLString(string $data): string
+if (!function_exists('formatStatus')) {
+    function formatStatus(string $status): string
     {
-        return addslashes($data);
+        return match (strtolower($status)) {
+            'active' => 'ACTIVE',
+            'draft' => 'DRAFT',
+            'archived' => 'ARCHIVED',
+            default => 'DRAFT'
+        };
     }
 }

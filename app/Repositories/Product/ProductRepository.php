@@ -7,15 +7,13 @@ use App\Repositories\Product\Contracts\ProductInterface;
 use Exception;
 use GuzzleHttp\Client;
 use GuzzleHttp\Exception\GuzzleException;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 
 class ProductRepository implements ProductInterface
 {
     private Client $client;
-    /**
-     * Create a new class instance.
-     * create client
-     */
+
     public function __construct()
     {
         $this->client = new Client([
@@ -24,187 +22,144 @@ class ProductRepository implements ProductInterface
         ]);
     }
 
-    public function create(ProductDTO $productDTO):array{
+    public function store(ProductDTO $productDTO)
+    {
         try {
-            $shopDomain = config('shopify.shopify.shop_domain');
-            $accessToken = config('shopify.shopify.access_token');
-            $apiVersion = config('shopify.shopify.api_version');
-
-            if(!$shopDomain || !$accessToken){
-                throw new Exception('Shopify configuration missing');
-            }
-
-            $graphqlQuery = $this->createProductMutation($productDTO);
-
-            $response = $this->client->post("https://{$shopDomain}/admin/api/{$apiVersion}/graphql.json", [
-                'headers' => [
-                    'Content-Type' => 'application/json',
-                    'X-Shopify-Access-Token' => $accessToken,
-                ],
-                'json' => ['query' => $graphqlQuery],
-            ]);
-
-            $responseData = json_decode($response->getBody()->getContents(), true);
-
-            if (isset($responseData['errors'])) {
-                Log::error('Shopify API Error', ['errors' => $responseData['errors']]);
-                throw new \Exception('Shopify API Error: ' . json_encode($responseData['errors']));
-            }
-
-            if (isset($responseData['data']['productCreate']['userErrors']) &&
-                !empty($responseData['data']['productCreate']['userErrors'])
-            ){
-                Log::error('Shopify User Errors', ['errors' => $responseData['data']['productCreate']['userErrors']]);
-                throw new \Exception('Shopify Validation Errors: ' . json_encode($responseData['data']['productCreate']['userErrors']));
-            }
-
-            return $responseData['data']['productCreate']['product'] ?? [];
-
-        } catch (GuzzleException $e) {
-            Log::error('Guzzle Exception: ' . $e->getMessage());
-            throw new \Exception('Shopify API Error: ' . $e->getMessage());
+            //Create product
+          return  $productId = $this->createProduct($productDTO);
+        } catch (Exception $e) {
+            Log::error('Product store failed', ['error' => $e->getMessage()]);
+            throw $e;
         }
-
     }
 
     /**
-     * create product mutation
-     * @params product
-     * return mutation string
+     * create product
+     * @params ProductDTO
+     * @return string productId
      */
+    private function createProduct(ProductDTO $productDTO)
+    {
 
-    private function createProductMutation(ProductDTO $productDTO): string{
-        $variants = $this->createVariantsForGQL($productDTO->variants);
-        $images = $this->createImagesForGQL($productDTO->images);
-        $options = $this->createOptionsForGQL($productDTO->options);
+        $status = formatStatus($productDTO->status);
 
-        return "
-            mutation {
-                productCreate(input: {
-                    title: \"". formatGQLString($productDTO->title). "\"
-                    descriptionHtml: \"". formatGQLString($productDTO->description). "\"
-                    productType: \"". formatGQLString($productDTO->product_type). "\"
-                    vendor: \"". formatGQLString($productDTO->vendor)."\"
-                    status: {$productDTO->status}
-                    variants: [{$variants}]
-                    images: [{$images}]
-                    options: [{$options}]
-                }) {
-                    product {
-                        id
-                        title
-                        descriptionHtml
-                        productType
-                        vendor
-                        status
-                        variants(first: 10) {
-                            edges {
-                                node {
-                                    id
-                                    title
-                                    price
-                                    sku
-                                    inventoryQuantity
-                                    selectedOptions {
+        //create product options
+        $productOptions = $this->createProductOptions($productDTO->options);
+
+        $mutation = "mutation {
+                        productCreate(product: {
+                            title: \"{$this->formatGQLString($productDTO->title)}\"
+                            descriptionHtml: \"{$this->formatGQLString($productDTO->description)}\"
+                            productType: \"{$this->formatGQLString($productDTO->product_type)}\"
+                            vendor: \"{$this->formatGQLString($productDTO->vendor)}\"
+                            status: {$status}
+                            {$productOptions}
+                        }) {
+                            product {
+                                id
+                                title
+                                descriptionHtml
+                                productType
+                                vendor
+                                status
+                                options {
+                                    name
+                                    optionValues {
                                         name
-                                        value
                                     }
                                 }
                             }
-                        }
-                        images(first: 10) {
-                            edges {
-                                node {
-                                    id
-                                    src
-                                    altText
-                                }
+                            userErrors {
+                                field
+                                message
                             }
                         }
-                        options {
-                            name
-                            values
-                        }
                     }
-                    userErrors {
-                        field
-                        message
-                    }
-                }
-            }
-        ";
+                ";
+
+        $res = $this->sendRequest($mutation);
+
+        if (isset($res['errors'])) {
+            throw new \Exception('Product create failed: ' . json_encode($res['errors']));
+        }
+
+        if (
+            isset($res['data']['productCreate']['userErrors']) &&
+            !empty($res['data']['productCreate']['userErrors'])
+        ) {
+            throw new \Exception('Product validation errors: ' . json_encode($res['data']['productCreate']['userErrors']));
+        }
+        return $res['data']['productCreate']['product']['id'];
     }
 
     /**
-     * create variants for gql
-     * convert array to string
-     * @params array variants
+     * create product options
+     * @params Product Options array
      * @return string
      */
+    private function createProductOptions(array $options): string
+    {
+        if (empty($options)) {
+            return '';
+        }
 
-    private function createVariantsForGQL(array $variants): string{
-        return implode(', ', array_map(function ($variant) {
-            $price = $variant['price'] ?? '0.00';
-            $sku = $variant['sku'] ?? '';
-            $inventoryQuantity = $variant['inventory_quantity'] ?? 0;
+        $optionInputs = array_map(function ($option) {
+            $name = $option['name'] ?? '';
+            $values = $option['values'] ?? [];
 
-            $option1 = $variant['options']['Size'] ?? $variant['options']['Color'] ?? '';
-            $option2 = isset($variant['options']['Size'], $variant['options']['Color']) ?
-                $variant['options']['Color'] : '';
-            $option3 = $variant['options']['Material'] ?? $variant['options']['Style'] ?? '';
+            $valueInputs = array_map(function ($value) {
+                return "{ name: \"{$this->formatGQLString($value)}\" }";
+            }, $values);
+
+            $valuesString = '[' . implode(', ', $valueInputs) . ']';
 
             return "{
-                price: \"{$price}\"
-                sku: \"".($sku) ."\"
-                inventoryQuantities: {
-                    availableQuantity: {$inventoryQuantity},
-                    locationId: \"gid://shopify/Location/1\"
-                }
-                option1: \"" . formatGQLString($option1). "\"
-                option2: \"" . formatGQLString($option2). "\"
-                option3: \"" . formatGQLString($option3). "\"
+                name: \"{$this->formatGQLString($name)}\"
+                values: {$valuesString}
             }";
-        }, $variants));
-    }
-    /**
-     * create images for gql
-     * convert array to string
-     * @params array images
-     * @return string
-     */
 
-    private function createImagesForGQL(array $images): string{
-        return implode(', ', array_map(
-            fn($image) =>
-            "{
-            src: \"" .formatGQLString($image['src'] ?? '') . "\"
-            altText: \"".formatGQLString($image['alt'] ?? '') ."\"
-        }",
-            $images
-        ));
+        }, $options);
+
+        $optionsString = implode(', ', $optionInputs);
+
+        return "productOptions: [{$optionsString}]";
     }
+
 
     /**
-     * create options for gql
-     * convert array to string
-     * @params array options
+     * @title- format string for GraphQL
+     * @params string
      * @return string
      */
-
-    private function createOptionsForGQL(array $options): string {
-        return implode(', ', array_map(
-            fn($option) =>
-            "{
-            name: \"" . formatGQLString($option['name'] ?? '') . "\"
-            values: [" . implode(', ', array_map(
-                fn($value) => "\"" . formatGQLString($value) . "\"",
-                $option['values'] ?? []
-            )) . "]
-        }",
-            $options
-        ));
+    private function formatGQLString(string $string): string
+    {
+        return addcslashes($string, "\"\\\n\r\t");
     }
 
+    /**
+     * sendRequest
+     * @params String mutation
+     * @return array
+     */
+    private function sendRequest(string $mutation){
+        $shopDomain = config('services.shopify.shop_domain');
+        $accessToken = config('services.shopify.access_token');
+        $apiVersion = config('services.shopify.api_version', '2025-07');
 
+        if (!$shopDomain || !$accessToken) {
+            throw new Exception('Shopify configuration missing');
+        }
+        
+        $response = $this->client->post("https://{$shopDomain}/admin/api/{$apiVersion}/graphql.json", [
+            'headers' => [
+                'Content-Type' => 'application/json',
+                'X-Shopify-Access-Token' => $accessToken,
+            ],
+            'json' => ['query' => $mutation],
+        ]);
 
+        $responseData = json_decode($response->getBody()->getContents(), true);
+
+        return $responseData;
+    }
 }

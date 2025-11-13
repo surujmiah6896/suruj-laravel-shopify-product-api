@@ -9,6 +9,7 @@ Route::get('/user', function (Request $request) {
 })->middleware('auth:sanctum');
 
 
-Route::middleware('api')->prefix('v1')->group(function () {
+Route::prefix('v1')->group(function () {
     Route::post('/products', [ProductController::class, 'store']);
 });
+

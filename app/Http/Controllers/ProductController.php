@@ -17,11 +17,11 @@ class ProductController extends Controller
         $this->productService = $ProductService;
     }
 
-    public function store(CreateProductRequest $request): JsonResponse{
+    public function store(CreateProductRequest $request){
         try {
-            $requestData = $request->validate();
+            $requestData = $request->validated();
 
-            $newProduct = $this->productService->createProduct($requestData);
+            return $newProduct = $this->productService->storeProduct($requestData);
 
             return sendResponseWithData('data', $newProduct, true, 'Product Create Successfully', 200);
         } catch (\Exception $e) {

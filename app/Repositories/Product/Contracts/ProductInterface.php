@@ -7,11 +7,12 @@ use App\DTO\ProductDTO;
 interface ProductInterface
 {
     /**
-     * @title-create a product
+     * @store a product
      * @param array
      * @return array
      * @throws GuzzleException
      */
 
-    public function create(ProductDTO $productDTO) : array;
+    public function store(ProductDTO $productDTO);
+
 }

@@ -19,19 +19,20 @@ class ProductService
 
 
     /**
-     * create product
+     * store product
      * @params productData
      * @return array
      * @throws Exception
      */
 
-    public function createProduct(array $productData): array{
+    public function storeProduct($productData){
         try {
             $productDTO = ProductDTO::fromArray($productData);
-            return $this->productRepository->create($productDTO);
+            return $this->productRepository->store($productDTO);
         } catch (\Exception $e) {
-            Log::error('product creation failed: ' . $e->getMessage());
+            Log::error('product storing failed: ' . $e->getMessage());
             throw $e;
         }
     }
+
 }

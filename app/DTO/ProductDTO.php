@@ -21,7 +21,6 @@ class ProductDTO
 
     }
 
-
     /**
      * create product DTO from array
      * @param array $data
@@ -29,12 +28,19 @@ class ProductDTO
      */
 
     public static function fromArray(array $data): self{
+        $status = match(strtoupper($data['status'] ?? 'DRAFT')){
+            'ACTIVE' => 'ACTIVE',
+            'DRAFT' => 'DRAFT',
+            'ARCHIVED' => 'ARCHIVED',
+            default => 'DRAFT'
+        };
+
         return new self(
             title: $data['title'],
             description: $data['description'] ?? '',
             vendor: $data['vendor'] ?? '',
             product_type: $data['product_type'] ?? '',
-            status: $data['status'] ?? 'active',
+            status: $status,
             options: $data['options'] ?? [],
             variants: $data['variants'] ?? [],
             images: $data['images'] ?? [],
