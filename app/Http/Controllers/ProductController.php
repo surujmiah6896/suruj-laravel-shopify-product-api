@@ -17,7 +17,7 @@ class ProductController extends Controller
         $this->productService = $ProductService;
     }
 
-    public function store(CreateProductRequest $request){
+    public function store(CreateProductRequest $request): JsonResponse{
         try {
             $requestData = $request->validated();
 

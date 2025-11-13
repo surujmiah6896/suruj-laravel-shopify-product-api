@@ -13,6 +13,6 @@ interface ProductInterface
      * @throws GuzzleException
      */
 
-    public function store(ProductDTO $productDTO);
+    public function store(ProductDTO $productDTO):array;
 
 }

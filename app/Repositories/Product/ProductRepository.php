@@ -6,8 +6,11 @@ use App\DTO\ProductDTO;
 use App\Repositories\Product\Contracts\ProductInterface;
 use Exception;
 use GuzzleHttp\Client;
+use GuzzleHttp\Exception\ClientException;
+use GuzzleHttp\Exception\ConnectException;
 use GuzzleHttp\Exception\GuzzleException;
-use Illuminate\Support\Facades\Http;
+use GuzzleHttp\Exception\RequestException;
+use GuzzleHttp\Exception\ServerException;
 use Illuminate\Support\Facades\Log;
 
 class ProductRepository implements ProductInterface
@@ -22,96 +25,101 @@ class ProductRepository implements ProductInterface
         ]);
     }
 
-    public function store(ProductDTO $productDTO)
+
+    /**
+     * @title- store
+     * @params ProductDTO $productDTO
+     * @return array
+     * @throws Exception
+     */
+    public function store(ProductDTO $productDTO):array
     {
         try {
             //Create product
             $productId = $this->createProduct($productDTO);
-            log::info('productId:', ['productId'=>$productId]);
 
             //create variants for this product
             $variants = $this->createProductVariants($productId, $productDTO->variants);
-            log::info('variants:', ['variants' => $variants]);
-            
+
             //create product images
             $images = $this->createProductImages($productId, $productDTO->images);
-            log::info('images:', ['images' => $images]);
 
-            if($productId && $variants && $images){
-                $data = [
-                    'id' => $productId
-                ];
-                return $data;
-            }
+            $data = [
+                'id' => $productId
+            ];
+
+            return $data;
 
         } catch (Exception $e) {
             Log::error('Product store failed', ['error' => $e->getMessage()]);
-            throw $e;
+            throw new \Exception("Product store failed: " . $e->getMessage(), 0, $e);
         }
     }
 
     /**
      * create product
-     * @params ProductDTO
-     * @return string productId
+     * @params ProductDTO $productDTO
+     * @return string $productId
+     * @throws Exception
      */
-    private function createProduct(ProductDTO $productDTO)
+    private function createProduct(ProductDTO $productDTO):string
     {
 
-        $status = formatStatus($productDTO->status);
+        try{
+            $status = formatStatus($productDTO->status);
 
-        //create product options
-        $productOptions = $this->createProductOptions($productDTO->options);
+            //create product options
+            $productOptions = $this->createProductOptions($productDTO->options);
 
-        $mutation = "mutation {
-                        productCreate(product: {
-                            title: \"{$this->formatGQLString($productDTO->title)}\"
-                            descriptionHtml: \"{$this->formatGQLString($productDTO->description)}\"
-                            productType: \"{$this->formatGQLString($productDTO->product_type)}\"
-                            vendor: \"{$this->formatGQLString($productDTO->vendor)}\"
-                            status: {$status}
-                            {$productOptions}
-                        }) {
-                            product {
-                                id
-                                title
-                                descriptionHtml
-                                productType
-                                vendor
-                                status
-                                options {
-                                    name
-                                    optionValues {
+            $mutation = "mutation {
+                            productCreate(product: {
+                                title: \"{$this->formatGQLString($productDTO->title)}\"
+                                descriptionHtml: \"{$this->formatGQLString($productDTO->description)}\"
+                                productType: \"{$this->formatGQLString($productDTO->product_type)}\"
+                                vendor: \"{$this->formatGQLString($productDTO->vendor)}\"
+                                status: {$status}
+                                {$productOptions}
+                            }) {
+                                product {
+                                    id
+                                    title
+                                    descriptionHtml
+                                    productType
+                                    vendor
+                                    status
+                                    options {
                                         name
+                                        optionValues {
+                                            name
+                                        }
                                     }
                                 }
-                            }
-                            userErrors {
-                                field
-                                message
+                                userErrors {
+                                    field
+                                    message
+                                }
                             }
                         }
-                    }
-                ";
+                    ";
 
-        $res = $this->sendRequest($mutation);
+            $res = $this->sendRequest($mutation);
 
-        if (isset($res['errors'])) {
-            throw new \Exception('Product create failed: ' . json_encode($res['errors']));
+            if (
+                isset($res['data']['productCreate']['userErrors']) &&
+                !empty($res['data']['productCreate']['userErrors'])
+            ) {
+                throw new \Exception('Product validation errors: ' . json_encode($res['data']['productCreate']['userErrors']));
+            }
+            return $res['data']['productCreate']['product']['id'];
+        }catch(Exception $e){
+            handleLog('Failed product create', $e, $mutation);
+            throw new \Exception("Failed product create: " . $e->getMessage(), 0, $e);
         }
-
-        if (
-            isset($res['data']['productCreate']['userErrors']) &&
-            !empty($res['data']['productCreate']['userErrors'])
-        ) {
-            throw new \Exception('Product validation errors: ' . json_encode($res['data']['productCreate']['userErrors']));
-        }
-        return $res['data']['productCreate']['product']['id'];
     }
 
     /**
-     * create product options
-     * @params Product Options array
+     * @title - createProductOptions
+     * @params array $options
      * @return string
      */
     private function createProductOptions(array $options): string
@@ -142,18 +150,26 @@ class ProductRepository implements ProductInterface
     }
 
     /**
-     * @title- create product variants
-     * @params productId and variants
+     * @title - createProductVariants
+     * @params string $productId
+     * @params array $variants
      * @return Boolean
+     * @throws Exception
      */
-    private function createProductVariants(string $productId, array $variants)
-    {
+    private function createProductVariants(
+        string $productId,
+        array $variants
+        ):bool{
+
         if (empty($variants)) {
             return true;
         }
 
         try {
             $locationId = $this->getLocationId();
+            if (empty($locationId)) {
+                throw new \Exception('No valid location ID found');
+            }
             $variantsString = $this->createVariantsString($variants, $locationId);
             $mutation = "
                         mutation {
@@ -185,15 +201,11 @@ class ProductRepository implements ProductInterface
 
             $res = $this->sendRequest($mutation);
 
-            if (isset($res['errors'])) {
-                throw new \Exception('Product variant create failed: ' . json_encode($res['errors']));
-            }
-
             if (
                 isset($res['data']['productVariantsBulkCreate']['userErrors']) &&
                 !empty($res['data']['productVariantsBulkCreate']['userErrors'])
             ) {
-                throw new \Exception('bulk variant create errors: ' . json_encode($res['data']['productCreate']['userErrors']));
+                throw new \Exception('bulk variant create errors: ' . json_encode($res['data']['productVariantsBulkCreate']['userErrors']));
             }
 
             $createdVariants = $res['data']['productVariantsBulkCreate']['productVariants'] ?? [];
@@ -205,16 +217,21 @@ class ProductRepository implements ProductInterface
             }
 
         } catch (\Exception $e) {
-            throw $e;
+            handleLog('Failed to create variants', $e, $mutation, ['product_id' => $productId]);
+            throw new \Exception("Failed to create variants: " . $e->getMessage(), 0, $e);
         }
     }
 
     /**
-     * @title - create string of variants
-     * @params variants and locationId
-     * @return string of variants
+     * @title - createStringVariants
+     * @params array $variants
+     * @params string $locationId
+     * @return string
      */
-    private function createVariantsString(array $variants, $locationId){
+    private function createVariantsString(
+        array $variants,
+        string $locationId
+        ):string{
 
         $variantStrings = array_map(function ($variant) use ($locationId) {
             $price = $variant['price'] ?? '0.00';
@@ -264,72 +281,78 @@ class ProductRepository implements ProductInterface
              ]";
 
             $variantString .= "
-        }";
+            }";
             return $variantString;
         }, $variants);
         return '[' . implode(', ', $variantStrings) . ']';
     }
 
     /**
-     * @title - create products images
-     * @params productId and images
+     * @title - createProductsImages
+     * @params string productId
+     * @params array images
      * @return boolean
+     * @throws Exception
      */
-    private function createProductImages(string $productId, array $images){
-        if (empty($images)) {
-            return true;
-        }
-        $imagesString = $this->createImageString($images);
+    private function createProductImages(
+        string $productId,
+        array $images
+        ):bool{
+        try{
+            if (empty($images)) {
+                return true;
+            }
+            $imagesString = $this->createImageString($images);
 
-        $mutation = "
-            mutation{
-                productCreateMedia(
-                    media: {$imagesString}
-                    productId: \"{$productId}\"
-                ){
-                    media{
-                        id
-                        ... on MediaImage{
-                            status
-                            image{
-                                url
-                                altText
+            $mutation = "
+                mutation{
+                    productCreateMedia(
+                        media: {$imagesString}
+                        productId: \"{$productId}\"
+                    ){
+                        media{
+                            id
+                            ... on MediaImage{
+                                status
+                                image{
+                                    url
+                                    altText
+                                }
                             }
                         }
-                    }
-                    mediaUserErrors{
-                        field
-                        message
+                        mediaUserErrors{
+                            field
+                            message
+                        }
                     }
                 }
+            ";
+
+            $res = $this->sendRequest($mutation);
+
+            if (
+                isset($res['data']['productCreateMedia']['userErrors']) &&
+                !empty($res['data']['productCreateMedia']['userErrors'])
+            ) {
+                throw new \Exception('bulk images create errors: ' . json_encode($res['data']['productCreateMedia']['userErrors']));
             }
-        ";
 
-       $res = $this->sendRequest($mutation);
+            $createdImages = $res['data']['productCreateMedia']['media'] ?? [];
 
-        if (isset($res['errors'])) {
-            throw new \Exception('Product images create failed: ' . json_encode($res['errors']));
-        }
-
-        if (
-            isset($res['data']['productCreateMedia']['userErrors']) &&
-            !empty($res['data']['productCreateMedia']['userErrors'])
-        ) {
-            throw new \Exception('bulk images create errors: ' . json_encode($res['data']['productCreate']['userErrors']));
-        }
-
-        $createdImages = $res['data']['productCreateMedia']['media'] ?? [];
-
-        if (!empty($createdImages) && count($createdImages) > 0) {
-            return true;
-        } else {
-            return false;
+            if (!empty($createdImages) && count($createdImages) > 0) {
+                return true;
+            } else {
+                return false;
+            }
+        } catch (Exception $e) {
+            handleLog('Failed product images create', $e, $mutation);
+            throw $e;
         }
     }
 
     /**
-     * @title - create image sting
-     * @params images
+     * @title - createImageSting
+     * @params array images
      * @return string
      */
     private function createImageString(array $images): string{
@@ -350,72 +373,111 @@ class ProductRepository implements ProductInterface
 
 
     /**
-     * @title- get locationId
-     * @return id
+     * @title- getLocationId
+     * @return string locationId
+     * @throws Exception
      */
-    private function getLocationId()
+    private function getLocationId():string
     {
-        $query = '
-                {locations(first:10){
-                    edges{
-                        node{
-                            id
-                            name
-                            isActive
+        try{
+            $query = '
+                {
+                    locations(first:10){
+                        edges{
+                            node{
+                                id
+                                name
+                                isActive
+                            }
                         }
                     }
-                }}
-            ';
+                }
+                ';
 
-        $res = $this->sendRequest($query);
-        $locations = $res['data']['locations']['edges'] ?? [];
-        if (empty($locations)) {
-            throw new \Exception('not found locations');
-        }
+            $res = $this->sendRequest($query);
 
-        foreach ($locations as $location) {
-            if ($location['node']['isActive']) {
-                return $location['node']['id'];
+            $locations = $res['data']['locations']['edges'] ?? [];
+            if (empty($locations)) {
+                throw new \Exception('not found locations');
             }
+
+            foreach ($locations as $location) {
+                if ($location['node']['isActive']) {
+                    return $location['node']['id'];
+                }
+            }
+
+            return $locations[0]['node']['id'];
+        } catch (Exception $e) {
+            handleLog('Failed get locationId', $e, $query);
+            throw $e;
         }
-        return $locations[0]['node']['id'];
     }
 
     /**
-     * @title- format string for GraphQL
-     * @params string
-     * @return string
+     * @title- formatGQLString
+     * @params string $data
+     * @return string $data
      */
-    private function formatGQLString(string $string): string
+    private function formatGQLString(string $data): string
     {
-        return addcslashes($string, "\"\\\n\r\t");
+        return addcslashes($data, "\"\\\n\r\t");
     }
 
     /**
-     * sendRequest
+     * @title - sendRequest
      * @params String mutation
-     * @return array
+     * @return array $responseData
+     * @throws Exception
      */
-    private function sendRequest(string $mutation)
+    private function sendRequest(string $mutation):array
     {
-        $shopDomain = config('services.shopify.shop_domain');
-        $accessToken = config('services.shopify.access_token');
-        $apiVersion = config('services.shopify.api_version', '2025-07');
+        try{
+            $shopDomain = config('services.shopify.shop_domain');
+            $accessToken = config('services.shopify.access_token');
+            $apiVersion = config('services.shopify.api_version', '2025-07');
 
-        if (!$shopDomain || !$accessToken) {
-            throw new Exception('Shopify configuration missing');
+            if (!$shopDomain || !$accessToken) {
+                throw new Exception('Shopify configuration missing');
+            }
+
+            $response = $this->client->post("https://{$shopDomain}/admin/api/{$apiVersion}/graphql.json", [
+                'headers' => [
+                    'Content-Type' => 'application/json',
+                    'X-Shopify-Access-Token' => $accessToken,
+                ],
+                'json' => ['query' => $mutation],
+                'timeout' => 30,
+                'connect_timeout' => 10,
+            ]);
+
+            $responseData = json_decode($response->getBody()->getContents(), true);
+
+            if (isset($responseData['errors'])) {
+                Log::error('GraphQL errors in Shopify API response', [
+                    'errors' => $responseData['errors'],
+                    'mutation_preview' => substr($mutation, 0, 200) . '...'
+                ]);
+                throw new Exception('GraphQL errors in response: ' . formatGraphQLErrors($responseData['errors']));
+            }
+
+            return $responseData;
+        }catch(ClientException $e){
+            handleLog('Shopify API client error', $e, $mutation);
+            throw new Exception('Shopify API Client error: ' . formatGuzzleException($e,'Client error'), 0, $e);
+        }catch(ServerException $e){
+            handleLog('Shopify API server error', $e, $mutation);
+            throw new Exception('Shopify API Server error: ' . formatGuzzleException($e, 'Server error'), 0, $e);
+        }catch(ConnectException $e){
+            handleLog('Cannot connect to shopify api', $e, $mutation);
+            throw new Exception('Cannot connect to shopify api error: ' .$e->getMessage(), 0, $e);
+        }catch(RequestException $e){
+            handleLog('Shopify API request error', $e, $mutation);
+            throw new Exception('shopify api request error: ' . $e->getMessage(), 0, $e);
+        }catch(Exception $e){
+            handleLog('unexpected error shopify api request', $e, $mutation);
+            throw new Exception('unexpected error shopify api request: ' . $e->getMessage(), 0, $e);
         }
 
-        $response = $this->client->post("https://{$shopDomain}/admin/api/{$apiVersion}/graphql.json", [
-            'headers' => [
-                'Content-Type' => 'application/json',
-                'X-Shopify-Access-Token' => $accessToken,
-            ],
-            'json' => ['query' => $mutation],
-        ]);
-
-        $responseData = json_decode($response->getBody()->getContents(), true);
-
-        return $responseData;
     }
 }

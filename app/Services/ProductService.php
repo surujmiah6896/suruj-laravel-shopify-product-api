@@ -19,19 +19,19 @@ class ProductService
 
 
     /**
-     * store product
-     * @params productData
+     * @title - store product
+     * @params array productData
      * @return array
      * @throws Exception
      */
 
-    public function storeProduct($productData){
+    public function storeProduct(array $productData):array{
         try {
             $productDTO = ProductDTO::fromArray($productData);
             return $this->productRepository->store($productDTO);
         } catch (\Exception $e) {
             Log::error('product storing failed: ' . $e->getMessage());
-            throw $e;
+            throw new \Exception("product storing failed: " . $e->getMessage(), 0, $e);
         }
     }
 
