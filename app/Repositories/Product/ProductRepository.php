@@ -66,7 +66,7 @@ class ProductRepository implements ProductInterface
      */
     private function createProduct(ProductDTO $productDTO):string
     {
-
+        $mutation = null;
         try{
             $status = formatStatus($productDTO->status);
 
@@ -167,6 +167,7 @@ class ProductRepository implements ProductInterface
             return [];
         }
 
+        $mutation = null;
         try {
             $locationId = $this->getLocationId();
             if (empty($locationId)) {
@@ -222,6 +223,7 @@ class ProductRepository implements ProductInterface
 
     /**
      * @title - createStringVariants
+     * @description- create variant string for graphql
      * @params array $variants
      * @params string $locationId
      * @return string
@@ -296,6 +298,7 @@ class ProductRepository implements ProductInterface
         string $productId,
         array $images
         ):array{
+        $mutation = null;
         try{
             if (empty($images)) {
                 return [];
@@ -346,6 +349,7 @@ class ProductRepository implements ProductInterface
 
     /**
      * @title - createImageSting
+     * @description- create image string for graphql
      * @params array images
      * @return string
      */
@@ -368,11 +372,13 @@ class ProductRepository implements ProductInterface
 
     /**
      * @title- getLocationId
+     * @description- get locationId from shopify
      * @return string locationId
      * @throws Exception
      */
     private function getLocationId():string
     {
+        $query = null;
         try{
             $query = '
                 {
@@ -410,6 +416,7 @@ class ProductRepository implements ProductInterface
 
     /**
      * @title- formatGQLString
+     * @description - format string for graphql
      * @params string $data
      * @return string $data
      */
@@ -420,6 +427,7 @@ class ProductRepository implements ProductInterface
 
     /**
      * @title - sendRequest
+     * @description - send request for graphql
      * @params String mutation
      * @return array $responseData
      * @throws Exception
@@ -441,8 +449,6 @@ class ProductRepository implements ProductInterface
                     'X-Shopify-Access-Token' => $accessToken,
                 ],
                 'json' => ['query' => $mutation],
-                'timeout' => 30,
-                'connect_timeout' => 10,
             ]);
 
             $responseData = json_decode($response->getBody()->getContents(), true);
