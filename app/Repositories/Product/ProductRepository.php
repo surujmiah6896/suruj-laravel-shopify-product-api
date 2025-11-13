@@ -45,7 +45,9 @@ class ProductRepository implements ProductInterface
             $images = $this->createProductImages($productId, $productDTO->images);
 
             $data = [
-                'id' => $productId
+                'id' => $productId,
+                'variants_created' => $variants,
+                'images_uploaded' => $images
             ];
 
             return $data;
@@ -153,16 +155,16 @@ class ProductRepository implements ProductInterface
      * @title - createProductVariants
      * @params string $productId
      * @params array $variants
-     * @return Boolean
+     * @return array
      * @throws Exception
      */
     private function createProductVariants(
         string $productId,
         array $variants
-        ):bool{
+        ):array{
 
         if (empty($variants)) {
-            return true;
+            return [];
         }
 
         try {
@@ -210,11 +212,7 @@ class ProductRepository implements ProductInterface
 
             $createdVariants = $res['data']['productVariantsBulkCreate']['productVariants'] ?? [];
 
-            if(!empty($createdVariants) && count($createdVariants) > 0){
-                return true;
-            }else{
-                return false;
-            }
+            return $createdVariants;
 
         } catch (\Exception $e) {
             handleLog('Failed to create variants', $e, $mutation, ['product_id' => $productId]);
@@ -291,16 +289,16 @@ class ProductRepository implements ProductInterface
      * @title - createProductsImages
      * @params string productId
      * @params array images
-     * @return boolean
+     * @return array
      * @throws Exception
      */
     private function createProductImages(
         string $productId,
         array $images
-        ):bool{
+        ):array{
         try{
             if (empty($images)) {
-                return true;
+                return [];
             }
             $imagesString = $this->createImageString($images);
 
@@ -339,11 +337,7 @@ class ProductRepository implements ProductInterface
 
             $createdImages = $res['data']['productCreateMedia']['media'] ?? [];
 
-            if (!empty($createdImages) && count($createdImages) > 0) {
-                return true;
-            } else {
-                return false;
-            }
+            return $createdImages;
         } catch (Exception $e) {
             handleLog('Failed product images create', $e, $mutation);
             throw $e;
