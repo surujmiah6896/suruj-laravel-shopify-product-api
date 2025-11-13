@@ -27,9 +27,23 @@ class ProductRepository implements ProductInterface
         try {
             //Create product
             $productId = $this->createProduct($productDTO);
+            log::info('productId:', ['productId'=>$productId]);
 
             //create variants for this product
-            return $variants = $this->createProductVariants($productId, $productDTO->variants);
+            $variants = $this->createProductVariants($productId, $productDTO->variants);
+            log::info('variants:', ['variants' => $variants]);
+            
+            //create product images
+            $images = $this->createProductImages($productId, $productDTO->images);
+            log::info('images:', ['images' => $images]);
+
+            if($productId && $variants && $images){
+                $data = [
+                    'id' => $productId
+                ];
+                return $data;
+            }
+
         } catch (Exception $e) {
             Log::error('Product store failed', ['error' => $e->getMessage()]);
             throw $e;
@@ -135,7 +149,7 @@ class ProductRepository implements ProductInterface
     private function createProductVariants(string $productId, array $variants)
     {
         if (empty($variants)) {
-            return false;
+            return true;
         }
 
         try {
@@ -182,7 +196,7 @@ class ProductRepository implements ProductInterface
                 throw new \Exception('bulk variant create errors: ' . json_encode($res['data']['productCreate']['userErrors']));
             }
 
-            $createdVariants = $responseData['data']['productVariantsBulkCreate']['productVariants'] ?? [];
+            $createdVariants = $res['data']['productVariantsBulkCreate']['productVariants'] ?? [];
 
             if(!empty($createdVariants) && count($createdVariants) > 0){
                 return true;
@@ -255,6 +269,85 @@ class ProductRepository implements ProductInterface
         }, $variants);
         return '[' . implode(', ', $variantStrings) . ']';
     }
+
+    /**
+     * @title - create products images
+     * @params productId and images
+     * @return boolean
+     */
+    private function createProductImages(string $productId, array $images){
+        if (empty($images)) {
+            return true;
+        }
+        $imagesString = $this->createImageString($images);
+
+        $mutation = "
+            mutation{
+                productCreateMedia(
+                    media: {$imagesString}
+                    productId: \"{$productId}\"
+                ){
+                    media{
+                        id
+                        ... on MediaImage{
+                            status
+                            image{
+                                url
+                                altText
+                            }
+                        }
+                    }
+                    mediaUserErrors{
+                        field
+                        message
+                    }
+                }
+            }
+        ";
+
+       $res = $this->sendRequest($mutation);
+
+        if (isset($res['errors'])) {
+            throw new \Exception('Product images create failed: ' . json_encode($res['errors']));
+        }
+
+        if (
+            isset($res['data']['productCreateMedia']['userErrors']) &&
+            !empty($res['data']['productCreateMedia']['userErrors'])
+        ) {
+            throw new \Exception('bulk images create errors: ' . json_encode($res['data']['productCreate']['userErrors']));
+        }
+
+        $createdImages = $res['data']['productCreateMedia']['media'] ?? [];
+
+        if (!empty($createdImages) && count($createdImages) > 0) {
+            return true;
+        } else {
+            return false;
+        }
+    }
+
+    /**
+     * @title - create image sting
+     * @params images
+     * @return string
+     */
+    private function createImageString(array $images): string{
+        $imagesStrings = array_map(function ($image) {
+            $src = $image['src'] ?? '';
+            $altText = $image['alt'] ?? '';
+
+            $imageString = "{
+                alt: \"{$this->formatGQLString($altText)}\"
+                mediaContentType: IMAGE
+                originalSource: \"{$this->formatGQLString($src)}\"
+            }";
+            return $imageString;
+        }, $images);
+
+        return '[' . implode(', ', $imagesStrings) . ']';
+    }
+
 
     /**
      * @title- get locationId

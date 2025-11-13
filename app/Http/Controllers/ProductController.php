@@ -21,7 +21,7 @@ class ProductController extends Controller
         try {
             $requestData = $request->validated();
 
-            return $newProduct = $this->productService->storeProduct($requestData);
+            $newProduct = $this->productService->storeProduct($requestData);
 
             return sendResponseWithData('data', $newProduct, true, 'Product Create Successfully', 200);
         } catch (\Exception $e) {
