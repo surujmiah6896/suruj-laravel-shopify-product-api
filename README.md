@@ -181,3 +181,143 @@ php artisan test
 
 ```
 
+## Response Json
+```json
+{
+    "status": true,
+    "message": "Product Create Successfully",
+    "data": {
+        "id": "gid://shopify/Product/9144962121967",
+        "variants_created": [
+            {
+                "id": "gid://shopify/ProductVariant/47195416690927",
+                "title": "Small / Red",
+                "barcode": "TSHIRT-SM-RED",
+                "price": "19.99",
+                "inventoryQuantity": 100,
+                "selectedOptions": [
+                    {
+                        "name": "Size",
+                        "value": "Small"
+                    },
+                    {
+                        "name": "Color",
+                        "value": "Red"
+                    }
+                ],
+                "inventoryItem": {
+                    "sku": "TSHIRT-SM-RED"
+                }
+            },
+            {
+                "id": "gid://shopify/ProductVariant/47195416789231",
+                "title": "Small / Blue",
+                "barcode": "TSHIRT-SM-BLUE",
+                "price": "19.99",
+                "inventoryQuantity": 50,
+                "selectedOptions": [
+                    {
+                        "name": "Size",
+                        "value": "Small"
+                    },
+                    {
+                        "name": "Color",
+                        "value": "Blue"
+                    }
+                ],
+                "inventoryItem": {
+                    "sku": "TSHIRT-SM-BLUE"
+                }
+            },
+            {
+                "id": "gid://shopify/ProductVariant/47195416821999",
+                "title": "Medium / Red",
+                "barcode": "TSHIRT-MD-RED",
+                "price": "21.99",
+                "inventoryQuantity": 75,
+                "selectedOptions": [
+                    {
+                        "name": "Size",
+                        "value": "Medium"
+                    },
+                    {
+                        "name": "Color",
+                        "value": "Red"
+                    }
+                ],
+                "inventoryItem": {
+                    "sku": "TSHIRT-MD-RED"
+                }
+            },
+            {
+                "id": "gid://shopify/ProductVariant/47195416854767",
+                "title": "Medium / Blue",
+                "barcode": "TSHIRT-MD-BLUE",
+                "price": "21.99",
+                "inventoryQuantity": 60,
+                "selectedOptions": [
+                    {
+                        "name": "Size",
+                        "value": "Medium"
+                    },
+                    {
+                        "name": "Color",
+                        "value": "Blue"
+                    }
+                ],
+                "inventoryItem": {
+                    "sku": "TSHIRT-MD-BLUE"
+                }
+            },
+            {
+                "id": "gid://shopify/ProductVariant/47195416887535",
+                "title": "Large / Red",
+                "barcode": "TSHIRT-LG-RED",
+                "price": "23.99",
+                "inventoryQuantity": 40,
+                "selectedOptions": [
+                    {
+                        "name": "Size",
+                        "value": "Large"
+                    },
+                    {
+                        "name": "Color",
+                        "value": "Red"
+                    }
+                ],
+                "inventoryItem": {
+                    "sku": "TSHIRT-LG-RED"
+                }
+            },
+            {
+                "id": "gid://shopify/ProductVariant/47195416920303",
+                "title": "Large / Blue",
+                "barcode": "TSHIRT-LG-BLUE",
+                "price": "23.99",
+                "inventoryQuantity": 30,
+                "selectedOptions": [
+                    {
+                        "name": "Size",
+                        "value": "Large"
+                    },
+                    {
+                        "name": "Color",
+                        "value": "Blue"
+                    }
+                ],
+                "inventoryItem": {
+                    "sku": "TSHIRT-LG-BLUE"
+                }
+            }
+        ],
+        "images_uploaded": [
+            {
+                "id": "gid://shopify/MediaImage/37371634352367",
+                "status": "UPLOADED",
+                "image": null
+            }
+        ]
+    }
+}
+```
+

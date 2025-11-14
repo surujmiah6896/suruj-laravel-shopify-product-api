@@ -276,6 +276,9 @@ class ProductRepository implements ProductInterface
                 }
             ";
 
+            //inventory separately for updated variants
+            $this->setInventoryForVariants($variants, $locationId);
+
             $res = $this->sendRequest($mutation);
 
             if (
@@ -288,8 +291,6 @@ class ProductRepository implements ProductInterface
 
             $updatedVariants = $res['data']['productVariantsBulkUpdate']['productVariants'] ?? [];
 
-            //inventory separately for updated variants
-            $this->setInventoryForVariants($variants, $locationId);
 
             return $updatedVariants;
         }catch(Exception $e){
