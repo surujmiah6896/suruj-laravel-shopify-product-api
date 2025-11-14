@@ -103,23 +103,24 @@ if (!function_exists('formatGuzzleException')) {
  * @return void
  */
 if (!function_exists('handleLog')) {
-    function handleLog(string $customText, $exception, string $mutation):void
+    function handleLog(string $customText, $exception, ?string $mutation = null):void
     {
-        if (method_exists($exception, 'getResponse') && $exception->getResponse()) {
-            $statusCode = $exception->getResponse()->getStatusCode();
-            $responseBody = $exception->getResponse()->getBody()->getContents();
-        } else {
-            $statusCode = 0;
-            $responseBody = 'No response body';
+        $logData = [
+            'message' => $exception->getMessage(),
+            'file' => $exception->getFile(),
+            'line' => $exception->getLine(),
+            'exception' => get_class($exception)
+        ];
+
+        if ($mutation !== null) {
+            $logData['mutation_preview'] = substr($mutation, 0, 200) . '...';
         }
 
-        Log::error($customText, [
-            'status_code' => $statusCode ?? '',
-            'message' => $exception->getMessage(),
-            'response_body' => $responseBody ?? '',
-            'mutation_preview' => substr($mutation, 0, 200) . '...',
-            'exception' => get_class($exception)
-        ]);
+        if (method_exists($exception, 'getCode')) {
+            $logData['status_code'] = $exception->getCode();
+        }
+
+        Log::error($customText, $logData);
     }
 }
 

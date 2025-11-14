@@ -17,12 +17,9 @@ class ProductRepository implements ProductInterface
 {
     private Client $client;
 
-    public function __construct()
+    public function __construct(Client $client)
     {
-        $this->client = new Client([
-            'timeout' => 30,
-            'connect_timeout' => 10,
-        ]);
+        $this->client = $client;
     }
 
 
@@ -68,6 +65,7 @@ class ProductRepository implements ProductInterface
     {
         $mutation = null;
         try{
+
             $status = formatStatus($productDTO->status);
 
             //create product options
@@ -84,17 +82,6 @@ class ProductRepository implements ProductInterface
                             }) {
                                 product {
                                     id
-                                    title
-                                    descriptionHtml
-                                    productType
-                                    vendor
-                                    status
-                                    options {
-                                        name
-                                        optionValues {
-                                            name
-                                        }
-                                    }
                                 }
                                 userErrors {
                                     field
@@ -106,12 +93,21 @@ class ProductRepository implements ProductInterface
 
             $res = $this->sendRequest($mutation);
 
+            if (!isset($res['data']['productCreate'])) {
+                throw new \Exception('Missing productCreate in Shopify Response: ' . json_encode($res));
+            }
+
             if (
                 isset($res['data']['productCreate']['userErrors']) &&
                 !empty($res['data']['productCreate']['userErrors'])
             ) {
                 throw new \Exception('Product validation errors: ' . json_encode($res['data']['productCreate']['userErrors']));
             }
+
+            if (!isset($res['data']['productCreate']['product']['id'])) {
+                throw new \Exception('Missing product ID in Shopify response');
+            }
+
             return $res['data']['productCreate']['product']['id'];
         }catch(Exception $e){
             handleLog('Failed product create', $e, $mutation);
@@ -449,6 +445,8 @@ class ProductRepository implements ProductInterface
                     'X-Shopify-Access-Token' => $accessToken,
                 ],
                 'json' => ['query' => $mutation],
+                'timeout' => 30,
+                'connect_timeout' => 10,
             ]);
 
             $responseData = json_decode($response->getBody()->getContents(), true);
