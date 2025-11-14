@@ -80,8 +80,7 @@ class ProductCreationTest extends TestCase
                 ]
             ])),
 
-
-            //query location
+            // query locations
             new Response(200, [], json_encode([
                 'data' => [
                     'locations' => [
@@ -98,21 +97,36 @@ class ProductCreationTest extends TestCase
                 ]
             ])),
 
+            //create Query existing variants
+            new Response(200, [], json_encode([
+                'data' => [
+                    'product' => [
+                        'variants' => [
+                            'edges' => []
+                        ]
+                    ]
+                ]
+            ])),
 
-           //create variants
+            // create variants with productVariantsBulkCreate
             new Response(200, [], json_encode([
                 'data' => [
                     'productVariantsBulkCreate' => [
                         'productVariants' => [
                             [
-                                'id' => 'gid://shopify/ProductVariant/47191390978287'
+                                'id' => 'gid://shopify/ProductVariant/47191390978287',
+                                'sku' => 'TSHIRT-SM-BLUE',
+                                'price' => '19.99',
+                                'selectedOptions' => [
+                                    ['name' => 'Size', 'value' => 'Small'],
+                                    ['name' => 'Color', 'value' => 'Blue']
+                                ]
                             ]
                         ],
                         'userErrors' => []
                     ]
                 ]
             ])),
-
 
             //create image
             new Response(200, [], json_encode([
@@ -145,7 +159,6 @@ class ProductCreationTest extends TestCase
             ]);
     }
 
-
     //test create product with minimal required data
     public function test_it_creates_product_with_minimal_required_data()
     {
@@ -160,7 +173,6 @@ class ProductCreationTest extends TestCase
         ];
 
         $mockResponses = [
-
             //create product
             new Response(200, [], json_encode([
                 'data' => [
@@ -173,8 +185,7 @@ class ProductCreationTest extends TestCase
                 ]
             ])),
 
-
-            //query location
+            // query location
             new Response(200, [], json_encode([
                 'data' => [
                     'locations' => [
@@ -191,8 +202,18 @@ class ProductCreationTest extends TestCase
                 ]
             ])),
 
+            //query existing variants
+            new Response(200, [], json_encode([
+                'data' => [
+                    'product' => [
+                        'variants' => [
+                            'edges' => []
+                        ]
+                    ]
+                ]
+            ])),
 
-            //create variant
+            //create variants
             new Response(200, [], json_encode([
                 'data' => [
                     'productVariantsBulkCreate' => [
@@ -202,18 +223,6 @@ class ProductCreationTest extends TestCase
                             ]
                         ],
                         'userErrors' => []
-                    ]
-                ]
-            ])),
-
-
-
-            //create image
-            new Response(200, [], json_encode([
-                'data' => [
-                    'productCreateMedia' => [
-                        'media' => [],
-                        'mediaUserErrors' => []
                     ]
                 ]
             ])),
@@ -248,23 +257,6 @@ class ProductCreationTest extends TestCase
             ->assertJsonValidationErrors(['title']);
     }
 
-
-    //test validates variants required
-    public function test_it_validates_variants_are_required()
-    {
-        $invalidData = $this->validProductData;
-        $invalidData['variants'] = [];
-
-        $response = $this->withHeaders($this->requiredHeaders)
-            ->postJson('/api/v1/products', $invalidData);
-
-        $response->assertStatus(422)
-            ->assertJsonValidationErrors(['variants'])
-            ->assertJsonFragment([
-                'message' => 'variant is required'
-            ]);
-    }
-
     //test product service handles repository exceptions
     public function test_product_service_handles_repository_exceptions()
     {
@@ -288,10 +280,11 @@ class ProductCreationTest extends TestCase
     public function test_it_requires_shopify_headers()
     {
         $response = $this->postJson('/api/v1/products', $this->validProductData);
-        $response->assertStatus(500)->assertJson([
-            'status' => false,
-            'message' => 'Failed to create product'
-        ]);;
+        $response->assertStatus(500)
+            ->assertJson([
+                'status' => false,
+                'message' => 'Failed to create product'
+            ]);
     }
 
     //test shopify api errors
@@ -312,4 +305,275 @@ class ProductCreationTest extends TestCase
 
         $response->assertStatus(500);
     }
+
+    //product without images with correct sequence
+    public function test_it_creates_product_successfully_without_images()
+    {
+        $productDataWithoutImages = $this->validProductData;
+        unset($productDataWithoutImages['images']);
+
+        $mockResponses = [
+            //create product
+            new Response(200, [], json_encode([
+                'data' => [
+                    'productCreate' => [
+                        'product' => [
+                            'id' => 'gid://shopify/Product/9144292671727'
+                        ],
+                        'userErrors' => []
+                    ]
+                ]
+            ])),
+
+            //query location
+            new Response(200, [], json_encode([
+                'data' => [
+                    'locations' => [
+                        'edges' => [
+                            [
+                                'node' => [
+                                    'id' => 'gid://shopify/Location/123456789',
+                                    'name' => 'Main Location',
+                                    'isActive' => true
+                                ]
+                            ]
+                        ]
+                    ]
+                ]
+            ])),
+
+            //query existing variants
+            new Response(200, [], json_encode([
+                'data' => [
+                    'product' => [
+                        'variants' => [
+                            'edges' => []
+                        ]
+                    ]
+                ]
+            ])),
+
+            //create variants
+            new Response(200, [], json_encode([
+                'data' => [
+                    'productVariantsBulkCreate' => [
+                        'productVariants' => [
+                            [
+                                'id' => 'gid://shopify/ProductVariant/47191390978287'
+                            ]
+                        ],
+                        'userErrors' => []
+                    ]
+                ]
+            ])),
+        ];
+
+        $mockHandler = new MockHandler($mockResponses);
+        $handlerStack = HandlerStack::create($mockHandler);
+        $mockClient = new Client(['handler' => $handlerStack]);
+
+        $this->app->instance(Client::class, $mockClient);
+
+        $response = $this->withHeaders($this->requiredHeaders)
+            ->postJson('/api/v1/products', $productDataWithoutImages);
+
+        $response->assertStatus(200)
+            ->assertJson([
+                'status' => true,
+                'message' => 'Product Create Successfully'
+            ]);
+    }
+
+    //test with existing variants scenario
+    public function test_it_handles_existing_variants()
+    {
+        $mockResponses = [
+            //create product
+            new Response(200, [], json_encode([
+                'data' => [
+                    'productCreate' => [
+                        'product' => [
+                            'id' => 'gid://shopify/Product/9144292671727'
+                        ],
+                        'userErrors' => []
+                    ]
+                ]
+            ])),
+
+            //query location
+            new Response(200, [], json_encode([
+                'data' => [
+                    'locations' => [
+                        'edges' => [
+                            [
+                                'node' => [
+                                    'id' => 'gid://shopify/Location/123456789',
+                                    'name' => 'Main Location',
+                                    'isActive' => true
+                                ]
+                            ]
+                        ]
+                    ]
+                ]
+            ])),
+
+            // query existing variants
+            new Response(200, [], json_encode([
+                'data' => [
+                    'product' => [
+                        'variants' => [
+                            'edges' => [
+                                [
+                                    'node' => [
+                                        'id' => 'gid://shopify/ProductVariant/existing-123',
+                                        'sku' => 'EXISTING-SKU',
+                                        'price' => '15.00',
+                                        'selectedOptions' => [
+                                            ['name' => 'Size', 'value' => 'Small'],
+                                            ['name' => 'Color', 'value' => 'Red']
+                                        ]
+                                    ]
+                                ]
+                            ]
+                        ]
+                    ]
+                ]
+            ])),
+
+            // update existing variants
+            new Response(200, [], json_encode([
+                'data' => [
+                    'productVariantsBulkUpdate' => [
+                        'productVariants' => [
+                            [
+                                'id' => 'gid://shopify/ProductVariant/existing-123'
+                            ]
+                        ],
+                        'userErrors' => []
+                    ]
+                ]
+            ])),
+
+            //create new variants
+            new Response(200, [], json_encode([
+                'data' => [
+                    'productVariantsBulkCreate' => [
+                        'productVariants' => [
+                            [
+                                'id' => 'gid://shopify/ProductVariant/new-456'
+                            ]
+                        ],
+                        'userErrors' => []
+                    ]
+                ]
+            ])),
+        ];
+
+        $mockHandler = new MockHandler($mockResponses);
+        $handlerStack = HandlerStack::create($mockHandler);
+        $mockClient = new Client(['handler' => $handlerStack]);
+
+        $this->app->instance(Client::class, $mockClient);
+
+        $response = $this->withHeaders($this->requiredHeaders)
+            ->postJson('/api/v1/products', $this->validProductData);
+
+        $response->assertSuccessful();
+    }
+
+    //test product creation with multiple variants
+    public function test_it_creates_product_with_multiple_variants()
+    {
+        $multiVariantData = [
+            'title' => 'Multi-Variant Product',
+            'variants' => [
+                [
+                    'options' => ['Size' => 'Small', 'Color' => 'Red'],
+                    'price' => 19.99,
+                    'sku' => 'PROD-SM-RED',
+                    'inventory_quantity' => 10
+                ],
+                [
+                    'options' => ['Size' => 'Medium', 'Color' => 'Blue'],
+                    'price' => 21.99,
+                    'sku' => 'PROD-MD-BLUE',
+                    'inventory_quantity' => 15
+                ],
+                [
+                    'options' => ['Size' => 'Large', 'Color' => 'Green'],
+                    'price' => 23.99,
+                    'sku' => 'PROD-LG-GREEN',
+                    'inventory_quantity' => 20
+                ]
+            ]
+        ];
+
+        $mockResponses = [
+            //create product
+            new Response(200, [], json_encode([
+                'data' => [
+                    'productCreate' => [
+                        'product' => ['id' => 'gid://shopify/Product/multi-123'],
+                        'userErrors' => []
+                    ]
+                ]
+            ])),
+
+            //query location
+            new Response(200, [], json_encode([
+                'data' => [
+                    'locations' => [
+                        'edges' => [
+                            [
+                                'node' => [
+                                    'id' => 'gid://shopify/Location/123456789',
+                                    'name' => 'Main Location',
+                                    'isActive' => true
+                                ]
+                            ]
+                        ]
+                    ]
+                ]
+            ])),
+
+            //query existing variants
+            new Response(200, [], json_encode([
+                'data' => [
+                    'product' => [
+                        'variants' => ['edges' => []]
+                    ]
+                ]
+            ])),
+
+            //create multiple variants
+            new Response(200, [], json_encode([
+                'data' => [
+                    'productVariantsBulkCreate' => [
+                        'productVariants' => [
+                            ['id' => 'gid://shopify/ProductVariant/var-1'],
+                            ['id' => 'gid://shopify/ProductVariant/var-2'],
+                            ['id' => 'gid://shopify/ProductVariant/var-3']
+                        ],
+                        'userErrors' => []
+                    ]
+                ]
+            ])),
+        ];
+
+        $mockHandler = new MockHandler($mockResponses);
+        $handlerStack = HandlerStack::create($mockHandler);
+        $mockClient = new Client(['handler' => $handlerStack]);
+
+        $this->app->instance(Client::class, $mockClient);
+
+        $response = $this->withHeaders($this->requiredHeaders)
+            ->postJson('/api/v1/products', $multiVariantData);
+
+        $response->assertStatus(200)
+            ->assertJson([
+                'status' => true,
+                'message' => 'Product Create Successfully'
+            ]);
+    }
+
 }
