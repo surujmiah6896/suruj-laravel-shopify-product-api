@@ -283,4 +283,33 @@ class ProductCreationTest extends TestCase
                 'message' => 'Failed to create product'
             ]);
     }
+
+    // test missing required headers
+    public function test_it_requires_shopify_headers()
+    {
+        $response = $this->postJson('/api/v1/products', $this->validProductData);
+        $response->assertStatus(500)->assertJson([
+            'status' => false,
+            'message' => 'Failed to create product'
+        ]);;
+    }
+
+    //test shopify api errors
+    public function test_it_handles_shopify_api_errors()
+    {
+        $mockHandler = new MockHandler([
+            new Response(401, [], json_encode([
+                'errors' => [['message' => 'Invalid API token']]
+            ]))
+        ]);
+
+        $handlerStack = HandlerStack::create($mockHandler);
+        $mockClient = new Client(['handler' => $handlerStack]);
+        $this->app->instance(Client::class, $mockClient);
+
+        $response = $this->withHeaders($this->requiredHeaders)
+            ->postJson('/api/v1/products', $this->validProductData);
+
+        $response->assertStatus(500);
+    }
 }

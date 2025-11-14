@@ -1,59 +1,172 @@
-<p align="center"><a href="https://laravel.com" target="_blank"><img src="https://raw.githubusercontent.com/laravel/art/master/logo-lockup/5%20SVG/2%20CMYK/1%20Full%20Color/laravel-logolockup-cmyk-red.svg" width="400" alt="Laravel Logo"></a></p>
+# Laravel Api Implementation for shopify product
 
-<p align="center">
-<a href="https://github.com/laravel/framework/actions"><img src="https://github.com/laravel/framework/workflows/tests/badge.svg" alt="Build Status"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/dt/laravel/framework" alt="Total Downloads"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/v/laravel/framework" alt="Latest Stable Version"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/l/laravel/framework" alt="License"></a>
-</p>
+## Overview
+A Laravel RESTful API creating products for shopify with variants, images and using GraphQl API and Repository Pattern.
 
-## About Laravel
+**Developed by:** [Md. Suruj Miah](https://github.com/surujmiah6896) 
 
-Laravel is a web application framework with expressive, elegant syntax. We believe development must be an enjoyable and creative experience to be truly fulfilling. Laravel takes the pain out of development by easing common tasks used in many web projects, such as:
+## Features
+- RESTful API Endpoint for product creation
+- Shopify GraphQl Integration - (2025-07 API version)
+- Repository Pattern for data abstraction
+- Error Handling with Guzzle Exceptions
+- Input Validation using Laravel Form Requests
+- Unit Testing with PHPUnit and mocked responses
+- Multi-store Support via request headers
 
-- [Simple, fast routing engine](https://laravel.com/docs/routing).
-- [Powerful dependency injection container](https://laravel.com/docs/container).
-- Multiple back-ends for [session](https://laravel.com/docs/session) and [cache](https://laravel.com/docs/cache) storage.
-- Expressive, intuitive [database ORM](https://laravel.com/docs/eloquent).
-- Database agnostic [schema migrations](https://laravel.com/docs/migrations).
-- [Robust background job processing](https://laravel.com/docs/queues).
-- [Real-time event broadcasting](https://laravel.com/docs/broadcasting).
+## Technical Tools
 
-Laravel is accessible, powerful, and provides tools required for large, robust applications.
+* Laravel (PHP Framework)
+* GuzzleHTTP (HTTP Client)
+* Shopify Admin GraphQl API
+* PHPUnit for Test
+* Repository Pattern and DTO Pattern
 
-## Learning Laravel
+## Security Features
+- Token-based Authentication via request headers
+- input validation using Form Requests
+- Error Logging for debugging
+- Timeout configuration for api calls
 
-Laravel has the most extensive and thorough [documentation](https://laravel.com/docs) and video tutorial library of all modern web application frameworks, making it a breeze to get started with the framework. You can also check out [Laravel Learn](https://laravel.com/learn), where you will be guided through building a modern Laravel application.
+## Performance
+- API Timeout: 30 seconds
+- Connection Timeout: 10 seconds
+- bulk Operations for variants and images
+- Efficient GraphQl Queries
 
-If you don't feel like reading, [Laracasts](https://laracasts.com) can help. Laracasts contains thousands of video tutorials on a range of topics including Laravel, modern PHP, unit testing, and JavaScript. Boost your skills by digging into our comprehensive video library.
 
-## Laravel Sponsors
+## Install and Setup
+1. clone laravel application
+```bash
+git clone 
+```
+2. cd product-api
+```bash
+cd product-api
+```
+3. install composer
+```bash
+composer install
+```
+4. cp .env.example .env
+```bash
+cp .env.example .env
+```
+5. key generate
+```bash
+php artisan key:generate
+```
 
-We would like to extend our thanks to the following sponsors for funding Laravel development. If you are interested in becoming a sponsor, please visit the [Laravel Partners program](https://partners.laravel.com).
+## Shopify setup
+Get your credentials from Shopify Partners(https://www.shopify.com/partners):
 
-### Premium Partners
+Admin API Access Token
 
-- **[Vehikl](https://vehikl.com)**
-- **[Tighten Co.](https://tighten.co)**
-- **[Kirschbaum Development Group](https://kirschbaumdevelopment.com)**
-- **[64 Robots](https://64robots.com)**
-- **[Curotec](https://www.curotec.com/services/technologies/laravel)**
-- **[DevSquad](https://devsquad.com/hire-laravel-developers)**
-- **[Redberry](https://redberry.international/laravel-development)**
-- **[Active Logic](https://activelogic.com)**
+Shop Domain (your-store.myshopify.com)
 
-## Contributing
+## Configuration
+Update .env
+```env
+SHOPIFY_ACCESS_TOKEN=your_access_token_here
+SHOPIFY_SHOP_DOMAIN=your-store.myshopify.com
+SHOPIFY_API_VERSION=2025-07
+```
+## Run Tests
+```bash
+php artisan test
+```
+## API Endpoint
+=> POST /api/v1/products
 
-Thank you for considering contributing to the Laravel framework! The contribution guide can be found in the [Laravel documentation](https://laravel.com/docs/contributions).
+## Headers
+```json
+{
+  "Accept": "application/json",
+  "Content-Type": "application/json",
+  "X-Shopify-Access-Token": "your_admin_token",
+  "X-Shopify-Shop-Domain": "your-store.myshopify.com"
+}
+```
 
-## Code of Conduct
+## Request Body
+```json
+{
+"title": "Cotton T-Shirt Premium",
+"description": "<p>High quality premium cotton t-shirt</p>",
+"vendor": "My Brand",
+"product_type": "Apparel",
+"status": "active",
+"options": [
+    { 
+        "name": "Size", 
+        "values": ["Small", "Medium", "Large"] 
+    },
+    { 
+        "name": "Color", 
+        "values": ["Red", "Blue"] 
+    }
+],
+"variants": [
+    { 
+        "options": 
+        { 
+            "Size": "Small", 
+            "Color": "Blue" 
+        }, 
+        "price": 19.99, 
+        "sku": "TSHIRT-SM-BLUE", 
+        "inventory_quantity": 50 
+    },
 
-In order to ensure that the Laravel community is welcoming to all, please review and abide by the [Code of Conduct](https://laravel.com/docs/contributions#code-of-conduct).
+    { 
+        "options": 
+        { 
+            "Size": "Medium", 
+            "Color": "Red" 
+        }, 
+        "price": 21.99,
+        "sku": "TSHIRT-MD-RED",
+        "inventory_quantity": 75
+    },
 
-## Security Vulnerabilities
+    { 
+        "options": 
+        { 
+            "Size": "Medium", 
+            "Color": "Blue" 
+        },
+        "price": 21.99,
+        "sku": "TSHIRT-MD-BLUE",
+        "inventory_quantity": 60
+    },
 
-If you discover a security vulnerability within Laravel, please send an e-mail to Taylor Otwell via [taylor@laravel.com](mailto:taylor@laravel.com). All security vulnerabilities will be promptly addressed.
+    { 
+        "options": 
+        { 
+            "Size": "Large", 
+            "Color": "Red" 
+        }, 
+            "price": 23.99, 
+            "sku": "TSHIRT-LG-RED", 
+            "inventory_quantity": 40 
+    },
 
-## License
+    { 
+        "options": 
+            { 
+                "Size": "Large", 
+                "Color": "Blue" 
+            }, 
+            "price": 23.99,
+            "sku": "TSHIRT-LG-BLUE", 
+            "inventory_quantity": 30 
+    }
+],
+"images": [
+    { 
+    "src": "https://cdn.shopify.com/s/files/1/0533/2089/files/placeholder-images-image_large.png","alt": "T-Shirt"}
+    ]
+}
 
-The Laravel framework is open-sourced software licensed under the [MIT license](https://opensource.org/licenses/MIT).
+```
+
