@@ -38,11 +38,11 @@ A Laravel RESTful API creating products for shopify with variants, images and us
 ## Install and Setup
 1. clone laravel application
 ```bash
-git clone 
+git clone https://github.com/surujmiah6896/suruj-laravel-shopify-product-api.git
 ```
-2. cd product-api
+2. cd suruj-laravel-shopify-product-api
 ```bash
-cd product-api
+cd suruj-laravel-shopify-product-api
 ```
 3. install composer
 ```bash
@@ -107,6 +107,17 @@ php artisan test
     }
 ],
 "variants": [
+
+    { 
+        "options": 
+        { 
+            "Size": "Small", 
+            "Color": "Red" 
+        }, 
+            "price": 19.99, 
+            "sku": "TSHIRT-SM-RED", 
+            "inventory_quantity": 100 
+    },
     { 
         "options": 
         { 

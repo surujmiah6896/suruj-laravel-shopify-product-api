@@ -140,3 +140,4 @@ if (!function_exists('formatGraphQLErrors')) {
         return implode('; ', $errorMessages);
     }
 }
+

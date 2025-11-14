@@ -36,7 +36,7 @@ class ProductRepository implements ProductInterface
             $productId = $this->createProduct($productDTO);
 
             //create variants for this product
-            $variants = $this->createProductVariants($productId, $productDTO->variants);
+            $variants = $this->handleProductVariants($productId, $productDTO->variants);
 
             //create product images
             $images = $this->createProductImages($productId, $productDTO->images);
@@ -147,56 +147,412 @@ class ProductRepository implements ProductInterface
         return "productOptions: [{$optionsString}]";
     }
 
+
     /**
-     * @title - createProductVariants
-     * @params string $productId
+     * @title - handleProductVariants
+     * @description - existing variants update and create new variants
+     * @params - string $productId
      * @params array $variants
      * @return array
      * @throws Exception
      */
-    private function createProductVariants(
-        string $productId,
-        array $variants
-        ):array{
+    private function handleProductVariants(string $productId, array $variants): array
+    {
+        try{
+            if (empty($variants)) {
+                return [];
+            }
 
-        if (empty($variants)) {
-            return [];
-        }
-
-        $mutation = null;
-        try {
             $locationId = $this->getLocationId();
+
             if (empty($locationId)) {
                 throw new \Exception('No valid location ID found');
             }
-            $variantsString = $this->createVariantsString($variants, $locationId);
+
+            //Separate variants into existing (to update) and new (to create)
+            $existingVariants = $this->getProductVariants($productId);
+            list($variantsToUpdate, $variantsToCreate) = $this->categorizeVariants($existingVariants, $variants);
+
+            $results = [];
+
+            //Update existing variants
+            if (!empty($variantsToUpdate)) {
+                Log::debug('Updating existing variants', ['count' => count($variantsToUpdate)]);
+                $updated = $this->updateExistingVariants($productId, $variantsToUpdate, $locationId);
+                $results = array_merge($results, $updated);
+            }
+
+            //Create new variants
+            if (!empty($variantsToCreate)) {
+                Log::debug('Creating new variants', ['count' => count($variantsToCreate)]);
+                $created = $this->createNewVariants($productId, $variantsToCreate, $locationId);
+                $results = array_merge($results, $created);
+            }
+
+            return $results;
+
+        }catch(Exception $e){
+            handleLog('variants update and create error', $e);
+            throw new \Exception("variants update and create error: " . $e->getMessage(), 0, $e);
+        }
+    }
+
+    /**
+     * @title - Categorize variants for update and create
+     * @params - array $existingVariants
+     * @params - array $allVariants
+     * @return array
+     * @throws Exception
+     */
+    private function categorizeVariants(array $existingVariants, array $allVariants): array
+    {
+        try{
+            $variantsToUpdate = [];
+            $variantsToCreate = [];
+
+            foreach ($allVariants as $variant) {
+                $matchingVariant = $this->findMatchingVariant($existingVariants, $variant);
+
+                if ($matchingVariant) {
+                    $variant['id'] = $matchingVariant['id'];
+                    $variantsToUpdate[] = $variant;
+                } else {
+                    $variantsToCreate[] = $variant;
+                }
+            }
+
+            Log::debug('Categorized variants', [
+                'to_update' => count($variantsToUpdate),
+                'to_create' => count($variantsToCreate)
+            ]);
+
+            return [$variantsToUpdate, $variantsToCreate];
+        }catch(Exception $e){
+            handleLog('Categorize variant error', $e);
+            throw new \Exception("Categorize variant error: " . $e->getMessage(), 0, $e);
+        }
+    }
+
+    /**
+     * @title - updateExistingVariants
+     * @description - update existing variants
+     * @params - string $productId
+     * @params- array $variants
+     * @params - string $locationId
+     * @return - array
+     * @throws Exception
+     */
+    private function updateExistingVariants(string $productId, array $variants, string $locationId):array
+    {
+        $mutation = null;
+        $variant = $this->createUpdateVariantsInput($variants, $locationId);
+        try{
             $mutation = "
-                        mutation {
-                            productVariantsBulkCreate(
-                                productId: \"{$productId}\"
-                                variants: {$variantsString}
-                            ) {
-                                productVariants {
-                                    id
-                                    title
-                                    barcode
-                                    price
-                                    inventoryQuantity
-                                    selectedOptions {
-                                        name
-                                        value
-                                    }
-                                    inventoryItem{
-                                        sku
-                                    }
-                                }
-                                userErrors {
-                                    field
-                                    message
-                                }
+                mutation {
+                    productVariantsBulkUpdate(
+                        productId: \"{$productId}\"
+                        variants: [" . $variant . "]
+                        allowPartialUpdates: true
+                    ) {
+                        productVariants {
+                            id
+                            title
+                            barcode
+                            price
+                            inventoryQuantity
+                            selectedOptions {
+                                name
+                                value
+                            }
+                            inventoryItem{
+                                sku
                             }
                         }
-                    ";
+                        userErrors {
+                            field
+                            message
+                        }
+                    }
+                }
+            ";
+
+            $res = $this->sendRequest($mutation);
+
+            if (
+                isset($res['data']['productVariantsBulkUpdate']['userErrors']) &&
+                !empty($res['data']['productVariantsBulkUpdate']['userErrors'])
+            ) {
+                Log::error('Bulk update errors', ['errors' => $res['data']['productVariantsBulkUpdate']['userErrors']]);
+                throw new \Exception('Bulk update errors: ' . json_encode($res['data']['productVariantsBulkUpdate']['userErrors']));
+            }
+
+            $updatedVariants = $res['data']['productVariantsBulkUpdate']['productVariants'] ?? [];
+
+            //inventory separately for updated variants
+            $this->setInventoryForVariants($variants, $locationId);
+
+            return $updatedVariants;
+        }catch(Exception $e){
+            handleLog('update Existing Variants error', $e, $mutation);
+            throw new \Exception("update Existing Variants error: " . $e->getMessage(), 0, $e);
+        }
+    }
+
+    /**
+     * @title - setInventoryForVariants
+     * @description - Set inventory for variants
+     * @params - array $variants
+     * @params - string $locationId
+     * @throws - Exception
+     */
+    private function setInventoryForVariants(array $variants, string $locationId)
+    {
+        try {
+            foreach ($variants as $variant) {
+                $inventoryQuantity = $variant['inventory_quantity'] ?? 0;
+
+                if ($inventoryQuantity > 0 && isset($variant['id'])) {
+                    $this->setVariantInventory($variant['id'], $inventoryQuantity, $locationId);
+                }
+            }
+        } catch (\Exception $e) {
+            handleLog('Failed to set inventory for variants', $e);
+            throw new \Exception("Failed to set inventory for variants: " . $e->getMessage(), 0, $e);
+        }
+    }
+
+
+    /**
+     * @title - setVariantInventory
+     * @description - Set inventory for a single variant
+     * @params  string $variantId
+     * @params - int $quantity
+     * @params - string $locationId
+     * @throws - Exception
+     */
+    private function setVariantInventory(string $variantId, int $quantity, string $locationId)
+    {
+        try{
+            $inventoryItemId = $this->getInventoryItemId($variantId);
+
+            if (empty($inventoryItemId)) {
+                throw new \Exception('No inventory item found for variant');
+            }
+
+            //activate inventory at this location
+            $this->activateInventoryAtLocation($inventoryItemId, $locationId);
+
+            sleep(1);
+
+            //set the inventory quantity
+            $this->setInventoryQuantity($inventoryItemId, $locationId, $quantity);
+        }catch(Exception $e){
+            handleLog('Failed to set inventory for variants', $e);
+            throw new \Exception("Failed to set inventory for variants: " . $e->getMessage(), 0, $e);
+        }
+    }
+
+    /**
+     * @title - activateInventoryAtLocation
+     * @description - activate inventory a specific location
+     * @params - string $inventoryItemId
+     * @params - string $locationId
+     * @params - int $quantity = 0
+     * @return - void
+     * @throws - Exception
+     */
+    private function activateInventoryAtLocation(string $inventoryItemId, string $locationId, int $quantity = 0): void
+    {
+        $mutation = null;
+        try{
+            $mutation = "
+                mutation {
+                    inventoryActivate(
+                        inventoryItemId: \"{$inventoryItemId}\"
+                        locationId: \"{$locationId}\"
+                        available: {$quantity}
+                    ) {
+                        inventoryLevel {
+                            id
+                            quantities(names: [\"available\"]) {
+                                name
+                                quantity
+                            }
+                        }
+                        userErrors {
+                            field
+                            message
+                        }
+                    }
+                }
+            ";
+
+            $res = $this->sendRequest($mutation);
+
+            if (
+                isset($res['data']['inventoryActivate']['userErrors']) &&
+                !empty($res['data']['inventoryActivate']['userErrors'])
+            ) {
+                $errors = $res['data']['inventoryActivate']['userErrors'];
+                handleLog('Inventory activation errors', $errors);
+
+                //check it's already activated error
+                $alreadyActivated = false;
+                foreach ($errors as $error) {
+                    if (
+                        str_contains(strtolower($error['message']), 'already activated') ||
+                        str_contains(strtolower($error['message']), 'already exists') ||
+                        str_contains(strtolower($error['message']), 'already active')
+                    ) {
+                        $alreadyActivated = true;
+                        break;
+                    }
+                }
+
+                if (!$alreadyActivated) {
+                    throw new \Exception('Inventory activation errors: ' . json_encode($errors));
+                } else {
+                    Log::debug('Inventory already activated at location', [
+                        'inventory_item_id' => $inventoryItemId,
+                        'location_id' => $locationId
+                    ]);
+                }
+            } else {
+                $quantities = $response['data']['inventoryActivate']['inventoryLevel']['quantities'] ?? [];
+                Log::debug('Inventory activated successfully', [
+                    'inventory_item_id' => $inventoryItemId,
+                    'location_id' => $locationId,
+                    'quantities' => $quantities
+                ]);
+            }
+        }catch(Exception $e){
+            handleLog('Failed to activate inventory', $e, $mutation);
+            throw new \Exception("Failed to activate inventory: " . $e->getMessage(), 0, $e);
+        }
+    }
+
+    /**
+     * @title - setInventoryQuantity
+     * @params - string $inventoryItemId
+     * @params - string $locationId
+     * @params - int $quantity
+     * @throws - Exception
+     */
+    private function setInventoryQuantity(string $inventoryItemId, string $locationId, int $quantity)
+    {
+        $mutation = null;
+        try{
+            $mutation = "
+                mutation {
+                    inventorySetQuantities(input: {
+                        reason: \"correction\"
+                        name: \"available\"
+                        ignoreCompareQuantity: true
+                        quantities: [
+                            {
+                                inventoryItemId: \"{$inventoryItemId}\"
+                                locationId: \"{$locationId}\"
+                                quantity: {$quantity}
+                            }
+                        ]
+                    }) {
+                        inventoryAdjustmentGroup {
+                            createdAt
+                        }
+                        userErrors {
+                            field
+                            message
+                        }
+                    }
+                }
+            ";
+
+           $res = $this->sendRequest($mutation);
+
+            if (
+                isset($res['data']['inventorySetQuantities']['userErrors']) &&
+                !empty($res['data']['inventorySetQuantities']['userErrors'])
+            ) {
+                Log::error('Inventory set errors', ['errors' => $res['data']['inventorySetQuantities']['userErrors']]);
+                throw new \Exception('Inventory set errors: ' . json_encode($res['data']['inventorySetQuantities']['userErrors']));
+            }
+
+        }catch(Exception $e){
+            handleLog('Failed to inventory quantity', $e, $mutation);
+            throw new \Exception("Failed to inventory quantity: " . $e->getMessage(), 0, $e);
+        }
+    }
+
+    /**
+     * @title - getInventoryItemId
+     * @params - string $variantId
+     * @return string
+     * @throws Exception
+     */
+    private function getInventoryItemId(string $variantId): string
+    {
+        $query = null;
+        try{
+            $query = '
+                query($variantId: ID!) {
+                    productVariant(id: $variantId) {
+                        inventoryItem {
+                            id
+                        }
+                    }
+                }
+            ';
+
+            $variables = ['variantId' => $variantId];
+            $response = $this->sendRequest($query, $variables);
+
+            return $response['data']['productVariant']['inventoryItem']['id'] ?? '';
+        }catch(Exception $e){
+            handleLog('Failed to get InventoryItemId', $e, $query);
+            throw new \Exception("Failed to get InventoryItemId: " . $e->getMessage(), 0, $e);
+        }
+    }
+
+    /**
+     * @title - createNewVariants
+     * @params - string $productId
+     * @params - array $variants
+     * @params string $locationId
+     * @return array
+     * @throws Exception
+     */
+    private function createNewVariants(string $productId, array $variants, string $locationId): array
+    {
+        $mutation = null;
+        try{
+            $variant = $this->createCreateVariantsInput($variants, $locationId);
+            $mutation = "
+                    mutation {
+                        productVariantsBulkCreate(
+                            productId: \"{$productId}\"
+                            variants: [" . $variant . "]
+                        ) {
+                            productVariants {
+                                id
+                                title
+                                barcode
+                                price
+                                inventoryQuantity
+                                selectedOptions {
+                                    name
+                                    value
+                                }
+                                inventoryItem{
+                                    sku
+                                }
+                            }
+                            userErrors {
+                                field
+                                message
+                            }
+                        }
+                    }
+                ";
 
             $res = $this->sendRequest($mutation);
 
@@ -204,83 +560,162 @@ class ProductRepository implements ProductInterface
                 isset($res['data']['productVariantsBulkCreate']['userErrors']) &&
                 !empty($res['data']['productVariantsBulkCreate']['userErrors'])
             ) {
-                throw new \Exception('bulk variant create errors: ' . json_encode($res['data']['productVariantsBulkCreate']['userErrors']));
+                Log::error('Bulk create errors', ['errors' => $res['data']['productVariantsBulkCreate']['userErrors']]);
+                throw new \Exception('Bulk create errors: ' . json_encode($res['data']['productVariantsBulkCreate']['userErrors']));
             }
 
-            $createdVariants = $res['data']['productVariantsBulkCreate']['productVariants'] ?? [];
-
-            return $createdVariants;
-
-        } catch (\Exception $e) {
-            handleLog('Failed to create variants', $e, $mutation, ['product_id' => $productId]);
-            throw new \Exception("Failed to create variants: " . $e->getMessage(), 0, $e);
+            return $res['data']['productVariantsBulkCreate']['productVariants'] ?? [];
+        }catch(Exception $e){
+            handleLog('Failed to create new variants', $e, $mutation);
+            throw new \Exception("Failed to create new variants: " . $e->getMessage(), 0, $e);
         }
     }
 
     /**
-     * @title - createStringVariants
-     * @description- create variant string for graphql
-     * @params array $variants
-     * @params string $locationId
+     * @title - createUpdateVariantsInput
+     * @description - create input for variant bulkUpdate
+     * @params - array $variants
+     * @params - string $locationId
      * @return string
      */
-    private function createVariantsString(
-        array $variants,
-        string $locationId
-        ):string{
+    private function createUpdateVariantsInput(array $variants, string $locationId): string
+    {
+        $variantInputs = array_map(function ($variant) {
+            $price = $variant['price'] ?? '0.00';
+            $sku = $variant['sku'] ?? '';
 
-        $variantStrings = array_map(function ($variant) use ($locationId) {
+            return "{
+                id: \"{$variant['id']}\"
+                price: \"{$this->formatGQLString((string)$price)}\"
+                barcode: \"{$this->formatGQLString($sku)}\"
+                inventoryItem: {
+                    sku: \"{$this->formatGQLString($sku)}\"
+                    tracked: true
+                }
+            }";
+        }, $variants);
+
+        return implode(', ', $variantInputs);
+    }
+
+    /**
+     * @title - createCreateVariantsInput
+     * @description - create input for bulkCreate
+     * @params - array $variants
+     * @params - string $locationId
+     * @return string
+     */
+    private function createCreateVariantsInput(array $variants, string $locationId): string
+    {
+        $variantInputs = array_map(function ($variant) use ($locationId) {
             $price = $variant['price'] ?? '0.00';
             $sku = $variant['sku'] ?? '';
             $inventoryQuantity = $variant['inventory_quantity'] ?? 0;
 
-            $size = $variant['options']['Size'] ?? '';
-            $color = $variant['options']['Color'] ?? '';
-
-            $variantString = "{
-            price: \"{$this->formatGQLString($price)}\"
-            barcode: \"{$this->formatGQLString($sku)}\"";
-
-            $variantString .= "
-            optionValues: [";
-
+            // Build option values
             $optionValues = [];
-                if (!empty($size)) {
+            foreach ($variant['options'] as $optionName => $optionValue) {
+                if (!empty($optionValue)) {
                     $optionValues[] = "{
-                    name: \"{$this->formatGQLString($size)}\"
-                    optionName: \"Size\"
+                    name: \"{$this->formatGQLString($optionValue)}\"
+                    optionName: \"{$this->formatGQLString($optionName)}\"
                 }";
+                }
             }
 
-            if (!empty($color)) {
-                $optionValues[] = "{
-                    name: \"{$this->formatGQLString($color)}\"
-                    optionName: \"Color\"
-                }";
-            }
+            $optionValuesString = implode(', ', $optionValues);
 
-            $variantString .= implode(', ', $optionValues);
-            $variantString .= "]";
-
-            $variantString .= "
+            return "{
+            price: \"{$this->formatGQLString((string)$price)}\"
+            barcode: \"{$this->formatGQLString($sku)}\"
+            optionValues: [{$optionValuesString}]
             inventoryItem: {
                 sku: \"{$this->formatGQLString($sku)}\"
                 tracked: true
-            }";
-
-            $variantString .= "
+            }
             inventoryQuantities: [
-                 {
-                     availableQuantity: {$inventoryQuantity}
-                     locationId: \"{$locationId}\"
-                 }
-             ]";
-
-            $variantString .= "
-            }";
-            return $variantString;
+                {
+                    availableQuantity: {$inventoryQuantity}
+                    locationId: \"{$locationId}\"
+                }
+            ]
+        }";
         }, $variants);
-        return '[' . implode(', ', $variantStrings) . ']';
+
+        return implode(', ', $variantInputs);
+    }
+
+    /**
+     * @title-getProductVariants
+     * @description- get all product variants for product
+     * @params string $productId
+     * @return array $variants
+     */
+    private function getProductVariants(string $productId): array
+    {
+        $query = '
+            query($productId: ID!) {
+                product(id: $productId) {
+                    variants(first: 20) {
+                        edges {
+                            node {
+                                id
+                                sku
+                                price
+                                selectedOptions {
+                                    name
+                                    value
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        ';
+
+        $variables = [
+            'productId' => $productId
+        ];
+
+        $response = $this->sendRequest($query, $variables);
+
+        $variants = $response['data']['product']['variants']['edges'] ?? [];
+        return array_map(function ($edge) {
+            return $edge['node'];
+        }, $variants);
+    }
+
+    /**
+     * @title - findMatchingVariant
+     * @params - array $existingVariants
+     * @params - array $newVariant
+     * @return - array
+     */
+    private function findMatchingVariant(array $existingVariants, array $newVariant): ?array
+    {
+        $targetOptions = $newVariant['options'];
+
+        foreach ($existingVariants as $existingVariant) {
+            $existingOptions = [];
+
+            foreach ($existingVariant['selectedOptions'] as $option) {
+                $existingOptions[$option['name']] = $option['value'];
+            }
+
+            $match = true;
+            foreach ($targetOptions as $key => $value) {
+                if (!isset($existingOptions[$key]) || $existingOptions[$key] !== $value) {
+                    $match = false;
+                    break;
+                }
+            }
+
+            if ($match && count($targetOptions) === count($existingOptions)) {
+                return $existingVariant;
+            }
+        }
+
+        return null;
     }
 
     /**
@@ -328,10 +763,10 @@ class ProductRepository implements ProductInterface
             $res = $this->sendRequest($mutation);
 
             if (
-                isset($res['data']['productCreateMedia']['userErrors']) &&
-                !empty($res['data']['productCreateMedia']['userErrors'])
+                isset($res['data']['productCreateMedia']['mediaUserErrors']) &&
+                !empty($res['data']['productCreateMedia']['mediaUserErrors'])
             ) {
-                throw new \Exception('bulk images create errors: ' . json_encode($res['data']['productCreateMedia']['userErrors']));
+                throw new \Exception('bulk images create errors: ' . json_encode($res['data']['productCreateMedia']['mediaUserErrors']));
             }
 
             $createdImages = $res['data']['productCreateMedia']['media'] ?? [];
@@ -425,10 +860,11 @@ class ProductRepository implements ProductInterface
      * @title - sendRequest
      * @description - send request for graphql
      * @params String mutation
+     * @params array $variables
      * @return array $responseData
      * @throws Exception
      */
-    private function sendRequest(string $mutation):array
+    private function sendRequest(string $query, array $variables = []):array
     {
         try{
             $shopDomain = config('services.shopify.shop_domain');
@@ -439,12 +875,19 @@ class ProductRepository implements ProductInterface
                 throw new Exception('Shopify configuration missing');
             }
 
+            $payload = ['query' => $query];
+
+            // Add variables if provided
+            if (!empty($variables)) {
+                $payload['variables'] = $variables;
+            }
+
             $response = $this->client->post("https://{$shopDomain}/admin/api/{$apiVersion}/graphql.json", [
                 'headers' => [
                     'Content-Type' => 'application/json',
                     'X-Shopify-Access-Token' => $accessToken,
                 ],
-                'json' => ['query' => $mutation],
+                'json' => $payload,
                 'timeout' => 30,
                 'connect_timeout' => 10,
             ]);
@@ -454,26 +897,27 @@ class ProductRepository implements ProductInterface
             if (isset($responseData['errors'])) {
                 Log::error('GraphQL errors in Shopify API response', [
                     'errors' => $responseData['errors'],
-                    'mutation_preview' => substr($mutation, 0, 200) . '...'
+                    'query_preview' => substr($query, 0, 200) . '...',
+                    'variables' => $variables
                 ]);
                 throw new Exception('GraphQL errors in response: ' . formatGraphQLErrors($responseData['errors']));
             }
 
             return $responseData;
         }catch(ClientException $e){
-            handleLog('Shopify API client error', $e, $mutation);
+            handleLog('Shopify API client error', $e, $query);
             throw new Exception('Shopify API Client error: ' . formatGuzzleException($e,'Client error'), 0, $e);
         }catch(ServerException $e){
-            handleLog('Shopify API server error', $e, $mutation);
+            handleLog('Shopify API server error', $e, $query);
             throw new Exception('Shopify API Server error: ' . formatGuzzleException($e, 'Server error'), 0, $e);
         }catch(ConnectException $e){
-            handleLog('Cannot connect to shopify api', $e, $mutation);
+            handleLog('Cannot connect to shopify api', $e, $query);
             throw new Exception('Cannot connect to shopify api error: ' .$e->getMessage(), 0, $e);
         }catch(RequestException $e){
-            handleLog('Shopify API request error', $e, $mutation);
+            handleLog('Shopify API request error', $e, $query);
             throw new Exception('shopify api request error: ' . $e->getMessage(), 0, $e);
         }catch(Exception $e){
-            handleLog('unexpected error shopify api request', $e, $mutation);
+            handleLog('unexpected error shopify api request', $e, $query);
             throw new Exception('unexpected error shopify api request: ' . $e->getMessage(), 0, $e);
         }
 

@@ -23,7 +23,7 @@ class ProductController extends Controller
      * @params - CreateProductRequest $request
      * @return JsonResponse
      */
-    public function store(CreateProductRequest $request): JsonResponse{
+    public function store(CreateProductRequest $request):JsonResponse{
         try {
             $requestData = $request->validated();
 

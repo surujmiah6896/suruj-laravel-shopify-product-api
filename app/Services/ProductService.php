@@ -25,7 +25,7 @@ class ProductService
      * @throws Exception
      */
 
-    public function storeProduct(array $productData):array{
+    public function storeProduct(array $productData): array{
         try {
             $productDTO = ProductDTO::fromArray($productData);
             return $this->productRepository->store($productDTO);
